@@ -15,9 +15,13 @@ machine needs internet access.
 
 Open a lab directly with `#lab-1` … `#lab-10` (the older `#/lab/1` form still works).
 
-## Hosted copy
+## Hosted copies
 
-The labs are published as a private claude.ai Artifact: https://claude.ai/artifact/GuEXMniRNrNRJz4FcbhRTW. Share it
+**GitHub Pages (public):** https://godspeedstudios.github.io/lesson1-labs/ — repository
+https://github.com/GodspeedStudios/lesson1-labs. It serves this folder as-is from `main`, so to update the site,
+commit and push; it redeploys in about a minute.
+
+**claude.ai Artifact (private):** the labs are also published as a private claude.ai Artifact: https://claude.ai/artifact/GuEXMniRNrNRJz4FcbhRTW. Share it
 from the page's Share menu. To update it after a change:
 
 ```powershell
