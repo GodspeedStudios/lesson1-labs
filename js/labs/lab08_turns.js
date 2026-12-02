@@ -1,0 +1,38 @@
+// Lab 8: Medium-banked turns (replay). Draft text for CFI review.
+export default {
+  mode: 'replay', scenario: 'turn', item: 'Medium Banked Turns in Both Directions', defaultVariant: 'coordinated',
+  variants: {coordinated: 'Coordinated, with back pressure (correct)', nobackpressure: 'No back pressure', skid: 'Too much rudder (skid)', slip: 'Opposite rudder (slip)'},
+  views: ['chase', 'cockpit', 'side'], defaultView: 'chase', chaseOffset: [26, 2.5, 0], sideDist: 30,
+  toggles: [{id: 'lift', label: 'Lift vector'}, {id: 'trail', label: 'Flight path'}], defaultToggles: ['lift'],
+  hud: ['bank', 'g', 'alt', 'ias', 'ball', 'hdg'],
+  intro: {lead: 'Why a turn needs', emph: 'back pressure', body: 'A 180° turn to the left at 30° of bank, at 3,000 ft and 100 knots. Watch the lift vector tilt, and see what happens when the turn is flown badly.',
+    goals: ['Explain how the horizontal part of lift turns the airplane', 'Know why you need back pressure and what load factor is', 'Keep the ball centred']},
+  steps: [
+    {at: 'start', title: 'Straight and level, 3,000 ft', body: 'Before any turn: look in the direction of the turn and behind it, and check the area is clear of traffic.',
+      why: 'Most mid-air collisions happen in good weather, near airports. Clearing turns is a habit, not a formality.'},
+    {at: 'rollin', title: 'Roll in with aileron and rudder', view: 'chase',
+      body: 'Turn the yoke left and add a little left rudder at the same time. The rudder cancels adverse yaw so the nose swings smoothly into the turn.',
+      predict: {q: 'You bank to 30° but do not change anything else. What happens to your altitude?', options: ['It goes down', 'It stays the same', 'It goes up'], answer: 0,
+        reveal: 'It goes down. Only the vertical part of the lift holds the airplane up, and in a bank that part is smaller than the weight.'}},
+    {at: 'est', title: '30° of bank: the lift vector tilts', toggles: ['lift'],
+      body: 'Lift now tilts with the wings. Its horizontal part pulls the airplane round the turn; its vertical part holds it up. Add back pressure to make more total lift.',
+      rows: [['30° bank', 'load factor 1.15 g · stall speed up 7%'], ['45° bank', '1.41 g · stall speed up 19%'], ['60° bank', '2.0 g · stall speed up 41%']],
+      trap: 'Forgetting the back pressure and losing altitude, or pulling so hard you climb. Watch the altimeter and the nose position on the horizon.'},
+    {at: 'rollout', title: 'Start the roll-out early', view: 'cockpit',
+      body: 'Start rolling out before the heading: about half your bank angle, so about 15° early here. Aileron and rudder together, and release the back pressure as the wings level.'},
+    {at: 'level', title: 'Wings level on 180°', body: 'Back to straight and level. Check altitude, heading and airspeed, and trim if needed.'},
+  ],
+  summary: {title: 'Medium-banked turns', body: 'Clear the area, roll in with coordinated aileron and rudder, hold 30° with back pressure (1.15 g), keep the ball centred, and roll out early. Compare with the What if? versions.'},
+  variantNotes: {
+    nobackpressure: {title: 'No back pressure', body: 'With the yoke held where it was, the vertical part of lift is less than the weight: the airplane loses about 300 ft in a 180° turn.'},
+    skid: {title: 'Too much rudder (a skid)', body: 'Too much rudder in the direction of the turn: the ball swings to the outside of the turn and the tail skids out. Skidding turns close to the ground are how spins start.'},
+    slip: {title: 'Opposite rudder (a slip)', body: 'Rudder against the turn: the ball falls to the inside of the turn and the airplane slips sideways, wasting energy. Step on the ball to fix it.'},
+  },
+  callouts: {rollin: 'Clear left · rolling in', rollout: 'Roll out', level: 'Wings level'},
+  quiz: [
+    {q: 'What actually makes the airplane turn?', options: ['The rudder', 'The horizontal part of lift', 'The ailerons alone', 'The engine'], answer: 1, why: 'Banking tilts the lift; its horizontal part pulls the airplane round.'},
+    {q: 'At 30° of bank, what is the load factor?', options: ['1.0 g', '1.15 g', '1.41 g', '2.0 g'], answer: 1, why: '1 / cos 30° = 1.15 g.'},
+    {q: 'In a left turn the ball is to the right of centre. What do you do?', options: ['Add right rudder', 'Add left rudder', 'Add more bank', 'Pull back'], answer: 0, why: 'Step on the ball: ball right, right rudder.'},
+    {q: 'When do you start the roll-out from a 30° bank turn?', options: ['At the heading', 'About 15° before the heading', '45° before the heading', 'After passing it'], answer: 1, why: 'Lead the roll-out by about half the bank angle.'},
+  ],
+};

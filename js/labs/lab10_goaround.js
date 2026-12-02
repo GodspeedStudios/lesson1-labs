@@ -1,0 +1,38 @@
+// Lab 10: Go-around and after landing (scenario replay). Draft text for CFI review.
+export default {
+  mode: 'replay', scenario: 'pattern', item: 'Go Arounds / Rejected Landing · After Landing, Parking and Securing', defaultVariant: 'goaround',
+  variants: {goaround: 'Flaps up in stages (correct)', 'goaround-flapsup': 'Flaps up all at once'},
+  views: ['chase', 'cockpit', 'side', 'tower'], defaultView: 'chase', chaseOffset: [24, 6, 12], sideDist: 35,
+  toggles: [{id: 'forces', label: 'Forces'}, {id: 'trail', label: 'Flight path'}], defaultToggles: ['trail'],
+  hud: ['ias', 'agl', 'vs', 'flaps', 'rpm', 'thr'],
+  markers: ['final', 'ga', 'gapower', 'gaflaps20', 'posrate', 'gaflaps10', 'gaflaps0'],
+  intro: {lead: 'When in doubt,', emph: 'go around', body: 'The same approach to 36L as Lab 9, but at 250 ft the instructor calls "Go around!". Then we look at what happens after a normal landing.',
+    goals: ['Know the go-around order: power, attitude, flaps', 'Explain why flaps come up in stages', 'List the after-landing and securing steps']},
+  steps: [
+    {at: 'start', title: 'Another approach to 36L', body: 'Downwind at 1,443 ft, before-landing checks done. This time something will not be right on short final.'},
+    {at: 'final', title: 'Final, flaps 30, 65 knots', body: 'Everything looks normal. Be ready: a go-around can be called by you, the instructor or the tower at any moment.',
+      why: 'Common reasons: an unstable approach, a bounce, traffic or an animal on the runway, or a tower instruction.'},
+    {at: 'ga', title: 'Go around!', view: 'side',
+      predict: {q: 'What is the very first thing you do?', options: ['Full power', 'Flaps up', 'Call the tower', 'Pull the nose up hard'], answer: 0,
+        reveal: 'Full power, straight away. Then pitch to the climb attitude, then start bringing the flaps up. Fly first; talk to the tower once you are climbing.'}},
+    {at: 'gaflaps20', title: 'Attitude, then flaps to 20', body: 'With full power in, pitch to the climb attitude and reduce the flaps to 20°. Full flaps make a lot of drag; 20° still gives you useful lift.'},
+    {at: 'posrate', title: 'Positive rate of climb', body: 'Only once the altimeter and vertical speed show a climb: flaps 10°. Then flaps up above 60 knots, and climb at Vy.',
+      trap: 'Bringing all the flaps up at once while slow and low. The wing suddenly makes less lift and the airplane sinks. See the What if? version.'},
+    {at: 'gaflaps0', title: 'Clean and climbing', view: 'chase', body: 'Flaps up, climbing at Vy, on the runway heading or as the tower asks. Now tell the tower: "Denton Tower, Cessna 3AB, going around."'},
+    {at: 'end', title: 'After landing, parking and securing', body: 'After a normal full-stop landing (Lab 9), the job is not finished on the runway.',
+      rows: [['Clear the runway', 'Exit at the first suitable taxiway, cross the hold line, then stop'], ['After-landing checklist', 'Flaps up · transponder and lights as required · trim as required'],
+        ['Parking', 'Brakes set · avionics off · mixture idle cut-off · magnetos off · master off'], ['Securing', 'Control lock · chocks and tie-downs · pitot cover · log the Hobbs and tach']],
+      why: 'Use the academy checklist: the exact order matters, and the next student flies this airplane.'},
+  ],
+  summary: {title: 'Go-around and after landing', body: 'Power, attitude, flaps 20, positive rate, flaps 10, flaps up above 60 knots, climb at Vy, then talk to the tower. After landing: clear the runway, after-landing checklist, park, secure.'},
+  variantNotes: {
+    'goaround-flapsup': {title: 'Flaps up all at once', body: 'Here the difference is small because full power came in first. In a heavier airplane, on a hot day, or with a slower power application, losing all the flap lift at once can mean sinking back towards the runway. Retract in stages: 20, then 10, then up.'},
+  },
+  callouts: {ga: 'GO AROUND!', gapower: 'Full power', gaflaps20: 'Flaps 20', posrate: 'Positive rate', gaflaps10: 'Flaps 10', gaflaps0: 'Flaps up'},
+  quiz: [
+    {q: 'Put the go-around in order. What comes first?', options: ['Full power', 'Flaps 20', 'Radio call', 'Retract all flaps'], answer: 0, why: 'Power first, then attitude, then flaps in stages, and the radio call last.'},
+    {q: 'When do you retract the flaps from 20 to 10?', options: ['Immediately', 'Once you have a positive rate of climb', 'Over the runway threshold', 'At pattern altitude'], answer: 1, why: 'Wait for a positive rate of climb on the altimeter and VSI.'},
+    {q: 'Which of these is part of securing the airplane?', options: ['Control lock and tie-downs', 'Flaps 30', 'Carb heat on', 'Beacon on'], answer: 0, why: 'Control lock, chocks and tie-downs, pitot cover.'},
+    {q: 'Who can call a go-around?', options: ['Only the tower', 'Only the instructor', 'You, the instructor or the tower', 'Nobody once you are on final'], answer: 2, why: 'Anyone who sees a problem. A go-around is always a good decision.'},
+  ],
+};
