@@ -1,6 +1,7 @@
-# Lesson 1 Labs — Godspeed Tutor
+# Godspeed Labs — Godspeed Tutor
 
-Ten interactive labs for Private Pilot Lesson 1 (Dual Local) at KDTO. The student never flies; they watch recorded
+Interactive labs at KDTO in the academy C172, grouped into lessons: ten labs for Private Pilot Lesson 1 (Dual Local),
+and a Flight Hazards lesson (Windshear). Folder and repository keep the original "Lesson 1 Labs" name. The student never flies; they watch recorded
 flights from a real flight model, move controls and sliders, predict what happens, compare "what if" mistakes, and
 finish each lab with a short check.
 
@@ -13,7 +14,8 @@ node serve.mjs
 Then open http://localhost:5180. Node 18 or later. There is no build step; three.js 0.170 loads from jsDelivr, so the
 machine needs internet access.
 
-Open a lab directly with `#lab-1` … `#lab-10` (the older `#/lab/1` form still works).
+Open a lab directly with `#lab-1` … `#lab-10` for Lesson 1 and `#hazard-1` for the microburst lab (the older `#/lab/1`
+form still works).
 
 ## Hosted copies
 
@@ -48,12 +50,32 @@ in `vendor/draco/` so nothing but three.js comes from a CDN.
 | 9 | Traffic pattern, approach and landing | Replay | Left pattern to 36L with PAPI; what-ifs: high, low, fast |
 | 10 | Go-around and after landing | Replay | Go-around order; what-if: flaps up all at once; after-landing and securing |
 
+**Flight Hazards · Windshear**
+
+| # | Lab | Type | What the student does |
+|---|-----|------|----------------------|
+| 1 | Microburst on short final | Replay | 3° approach to 36L through a microburst: headwind, go-around, downdraft, tailwind; show the air; what-ifs: late go-around, hands off; storm strength |
+
+The microburst lab is the Windshear Lab prototype (`USAA\Projects\Godspeed 3D\Windshear Lab`) rebuilt on this scene: the same
+Oseguera-Bowles wind field, now flown by the shared C172 flight model with wind added. Current outcomes
+(`node tools/test_microburst.mjs`), lowest point above the ground:
+
+| Storm | Go around at first sign | Press on, go around late | Nobody touches the controls |
+|---|---|---|---|
+| Moderate | 300 ft | 185 ft | hits the ground short |
+| Strong | 180 ft | 120 ft | hits the ground short |
+| Severe | 110 ft | 80 ft | hits the ground short |
+
 ## Where things are
 
-- `js/labs/labNN_*.js` — one file per lab: steps, text, predictions and quiz. **All lesson content lives here.**
-- `js/labs/index.js` — titles, blurbs and timings shown on the home page.
+- `js/labs/labNN_*.js`, `js/labs/hazardNN_*.js` — one file per lab: steps, text, predictions and quiz. **All lesson content lives here.**
+- `js/labs/index.js` — the lessons (`LESSONS`) and their labs: titles, blurbs, timings and link prefixes for the home page.
+  To add a lesson, add a labs list and an entry to `LESSONS`.
 - `js/sim/flight.js` — C172 flight model (ported from the Unreal project).
-- `js/sim/scenarios.js` — scripted pilots that record the replay flights; `node tools/test_scenarios.mjs` checks them.
+- `js/sim/scenarios.js` — scripted pilots that record the replay flights; `node tools/test_scenarios.mjs` and
+  `node tools/test_microburst.mjs` check them.
+- `js/sim/microburst.js` — the microburst wind field placed on the 36L approach. The flight model takes any wind
+  (`C172.wind`) and terrain height (`C172.groundAt`).
 - `js/sim/kdto.js` — runway ends from the FAA data, PAPI, magnetic variation, pattern altitude.
 - `js/core/` — scene (terrain, aircraft, panel), player (cards, views, overlays, quiz), instrument drawing.
 - `assets/` — Draco-compressed C172 model, KDTO terrain and NAIP imagery, fonts, logo.
@@ -65,7 +87,7 @@ Put the folder on any static host and load `index.html` in an iframe. The page p
 ```js
 window.addEventListener('message', (e) => {
   if (e.data?.source !== 'godspeed-labs') return;
-  // e.data = {source, lesson: 1, event, lab, ...}
+  // e.data = {source, lesson: 1 or 2, lessonId: 'lesson1' | 'windshear', event, lab, ...}
   // events: lab_opened, step, predict {correct}, view, lab_complete {score, total}
 });
 ```
@@ -85,6 +107,10 @@ All text is a draft. In particular:
 - Radio phraseology and the "at the academy ramp" position in Lab 4.
 - Lab 5's hold-short marking and sign are drawn on a connector to 18L-36R read off the aerial image, not surveyed.
 - Lab 7 values come from the flight model, which is tuned to be close to a C172 but is not certified data.
+- Microburst lab: check the text against FAA AC 00-54 (Pilot Windshear Guide), AIM chapter 7 (microbursts),
+  FAA-H-8083-28 (Aviation Weather Handbook) and academy go-around procedures; the "about 15 minutes" lifetime is from the
+  AIM. The go-around cues are loosely based on AC 00-54 deviation criteria scaled for a light aircraft, and the storm
+  strengths are teaching values, not measured storms.
 
 ## Data sources
 

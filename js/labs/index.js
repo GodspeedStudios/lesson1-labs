@@ -21,3 +21,18 @@ export const LABS = [
   {n: 10, id: 'goaround', file: 'lab10_goaround.js', title: 'Go-around and after landing', type: 'Replay', minutes: 8,
     blurb: 'When and how to go around (power, attitude, flaps), then clearing the runway and securing.'},
 ];
+
+// Flight hazards: weather and other threats, each a short lesson of its own.
+export const HAZARD_LABS = [
+  {n: 1, id: 'microburst', file: 'hazard01_microburst.js', title: 'Microburst on short final', type: 'Replay', minutes: 10,
+    blurb: 'A thunderstorm over the approach to 36L. Headwind, downdraft, tailwind: what each one does and when to go around.'},
+];
+
+// The lessons on the home page. key is the link prefix: #lab-3 opens Lesson 1, lab 3; #hazard-1 the first hazard lab.
+export const LESSONS = [
+  {id: 'lesson1', key: 'lab', n: 1, kicker: 'Private Pilot · Lesson 1', title: 'Dual Local', short: 'Lesson 1', labs: LABS,
+    blurb: 'Ten short labs that walk through everything in Lesson 1, from the preflight to the landing at Denton.'},
+  {id: 'windshear', key: 'hazard', n: 2, kicker: 'Flight Hazards', title: 'Windshear', short: 'Flight Hazards', labs: HAZARD_LABS,
+    blurb: 'What a microburst does to a light aircraft on final, recreated on the approach to 36L at Denton.'},
+];
+for (const L of LESSONS) for (const lab of L.labs) lab.lesson = L;

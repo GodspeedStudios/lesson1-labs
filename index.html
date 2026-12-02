@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Lesson 1 Labs · US Aviation Academy</title>
+  <title>Godspeed Labs · US Aviation Academy</title>
   <link rel="stylesheet" href="css/labs.css">
   <script type="importmap">
     {"imports": {
@@ -14,21 +14,22 @@
 </head>
 <body>
   <canvas id="scene"></canvas>
+  <div id="rain" class="rain" aria-hidden="true"></div>
 
-  <!-- Home: the ten labs -->
+  <!-- Home: the lessons and their labs -->
   <section id="home" class="home" hidden>
     <header class="home-top">
       <img src="assets/logo-white.png" alt="US Aviation Academy">
-      <p class="kicker">Godspeed Tutor · Private Pilot</p>
+      <p class="kicker">Godspeed Tutor · Interactive labs</p>
     </header>
     <div class="home-hero">
-      <h1>Lesson 1 <strong>Dual Local</strong></h1>
-      <p>Ten short interactive labs that walk through everything in Lesson 1, from the preflight to the landing at Denton.
-        You don't fly: you watch, take each manoeuvre apart, compare it with the common mistakes, and check your understanding.</p>
+      <h1>See it before <strong>you fly it</strong></h1>
+      <p>Short interactive labs set at Denton (KDTO) in the academy C172. You don't fly: you watch real flight-model replays,
+        take each manoeuvre apart, compare it with the common mistakes, and check your understanding.</p>
     </div>
-    <div id="lab-grid" class="lab-grid"></div>
+    <div id="lessons" class="lessons"></div>
     <p class="home-foot">Ground training material, not loggable flight time. Draft for CFI review. Flight replays come from a C172S flight model;
-      KDTO layout from FAA data; terrain USGS 3DEP; imagery USDA NAIP.</p>
+      KDTO layout from FAA data; terrain USGS 3DEP; imagery USDA NAIP; microburst wind field from the Oseguera-Bowles model (NASA, 1988).</p>
   </section>
 
   <!-- Lab -->
@@ -48,7 +49,7 @@
     </header>
 
     <aside id="card" class="card" aria-live="polite"></aside>
-    <div id="whatif" class="popover" hidden><fieldset><legend>Compare</legend><div id="variants"></div></fieldset></div>
+    <div id="whatif" class="popover" hidden><fieldset><legend id="variants-legend">Compare</legend><div id="variants"></div></fieldset><div id="whatif-opts"></div></div>
     <div id="dock" class="dock" hidden></div>
     <div id="callout" class="callout" hidden></div>
     <p class="hint" id="hint"></p>

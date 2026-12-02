@@ -11,7 +11,7 @@ import {makeArrow, makeLabel, makeTrail, makeDashed, COLORS} from './overlays.js
 import {RWY, papiWhites} from '../sim/kdto.js';
 
 const $ = (id) => document.getElementById(id);
-const VIEW_LABELS = {chase: 'Aircraft', cockpit: 'Cockpit', side: 'Side', top: 'Overhead', tower: 'Tower', free: 'Explore'};
+const VIEW_LABELS = {chase: 'Aircraft', cockpit: 'Cockpit', side: 'Side', top: 'Overhead', tower: 'Tower', free: 'Explore', storm: 'Whole storm'};
 const HUD = {
   ias: ['kt airspeed', (f) => Math.round(f.ias)], alt: ['ft altitude', (f) => Math.round(f.alt / 10) * 10],
   agl: ['ft above ground', (f) => Math.round(f.agl / 5) * 5], vs: ['fpm vertical', (f) => { const v = Math.round(f.vs / 10) * 10; return v > 0 ? `+${v}` : v; }],
@@ -20,16 +20,21 @@ const HUD = {
   pitch: ['pitch', (f) => `${f.pitch.toFixed(0)}°`], bank: ['bank', (f) => `${Math.abs(f.roll).toFixed(0)}° ${f.roll < -1 ? 'L' : f.roll > 1 ? 'R' : ''}`],
   g: ['load factor', (f) => `${f.g.toFixed(2)} g`], ball: ['ball', (f) => (Math.abs(f.ball) < 0.25 ? 'centred' : f.ball > 0 ? 'right' : 'left')],
   thr: ['throttle', (f) => `${Math.round(f.thr * 100)}%`],
+  // microburst lessons: the wind the aircraft is in (the label changes with the direction)
+  wind: ['kt wind', (f) => Math.round(Math.abs(f.hw || 0)), (f) => (Math.abs(f.hw || 0) < 1 ? 'kt wind' : f.hw > 0 ? 'kt headwind' : 'kt tailwind')],
+  down: ['fpm downdraft', (f) => Math.round(Math.max(0, f.down || 0) / 10) * 10],
 };
 const STORE = 'godspeed.lesson1.labs';
 export function progress() { try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; } }
 function saveProgress(id, data) { try { const p = progress(); p[id] = {...(p[id] || {}), ...data}; localStorage.setItem(STORE, JSON.stringify(p)); } catch { /* private mode */ } }
-function emit(event, data) { try { window.parent?.postMessage({source: 'godspeed-labs', lesson: 1, event, ...data}, '*'); } catch { /* not embedded */ } }
+let LESSON = {n: 1, id: 'lesson1'};   // the lesson of the lab that is open, for events
+function emit(event, data) { try { window.parent?.postMessage({source: 'godspeed-labs', lesson: LESSON.n, lessonId: LESSON.id, event, ...data}, '*'); } catch { /* not embedded */ } }
 
 export class Player {
   constructor(ctx, lab, onExit) {
     this.ctx = ctx; this.lab = lab; this.onExit = onExit;
-    this.s = {t: 0, playing: false, speed: 1, ended: false, waiting: false, step: -1, shown: new Set(), variant: lab.defaultVariant,
+    const opts = Object.fromEntries(Object.entries(lab.options || {}).map(([k, o]) => [k, o.default]));
+    this.s = {t: 0, playing: false, speed: lab.defaultSpeed || 1, opts, ended: false, waiting: false, step: -1, shown: new Set(), variant: lab.defaultVariant,
       view: lab.defaultView || 'chase', toggles: new Set(lab.defaultToggles || []), look: {yaw: 0, pitch: -0.12}, answered: {}, calloutT: 0};
     this.cache = {}; this.disposers = []; this.sceneObjs = []; this.acObjs = []; this.picks = [];
     this.pos = new THREE.Vector3(); this.quat = new THREE.Quaternion(); this.frame = null;
@@ -43,7 +48,9 @@ export class Player {
   start() {
     const L = this.lab;
     $('lab').hidden = false; $('home').hidden = true; document.body.dataset.mode = L.mode;
-    $('lab-kicker').textContent = `Lesson 1 · Lab ${L.n} of 10 · ${L.type}`;
+    const lesson = L.lesson || {n: 1, id: 'lesson1', short: 'Lesson 1', labs: Array(10)};
+    LESSON = lesson;
+    $('lab-kicker').textContent = `${lesson.short} · Lab ${L.n} of ${lesson.labs.length} · ${L.type}`;
     $('lab-title').textContent = L.title;
     this.on($('back'), 'click', () => this.onExit());
     this.buildViews(); this.buildToggles(); this.buildHud();
@@ -72,6 +79,7 @@ export class Player {
       $('timeline').hidden = false; $('dock').hidden = true;
       this.on($('play'), 'click', () => this.togglePlay());
       this.on($('restart'), 'click', () => this.restart(true));
+      $('speed').textContent = `${this.s.speed}×`;
       this.on($('speed'), 'click', () => { this.s.speed = this.s.speed === 1 ? 2 : this.s.speed === 2 ? 4 : this.s.speed === 4 ? 0.5 : 1; $('speed').textContent = `${this.s.speed}×`; });
       this.on($('scrub'), 'input', (e) => this.scrub(e.target.value / 1000));
       this.on(window, 'keydown', (e) => { if (e.code === 'Space' && e.target === document.body) { e.preventDefault(); this.togglePlay(); } });
@@ -79,11 +87,24 @@ export class Player {
         $('btn-whatif').hidden = false;
         this.on($('btn-whatif'), 'click', () => this.toggleWhatIf($('whatif').hidden));
         const box = $('variants'); box.innerHTML = '';
+        $('variants-legend').textContent = L.variantsLabel || 'Compare';
         for (const [v, label] of Object.entries(L.variants)) {
           const lab = document.createElement('label');
           lab.innerHTML = `<input type="radio" name="variant" value="${v}" ${v === this.s.variant ? 'checked' : ''}> ${label}`;
           lab.querySelector('input').addEventListener('change', () => { this.setVariant(v); this.toggleWhatIf(false); this.s.playing = true; });
           box.appendChild(lab);
+        }
+        // extra scenario options (e.g. storm strength): changing one re-flies the current variant
+        const ob = $('whatif-opts'); ob.innerHTML = '';
+        for (const [k, o] of Object.entries(L.options || {})) {
+          const fs = document.createElement('fieldset'); fs.innerHTML = `<legend>${o.label}</legend>`;
+          for (const [v, label] of Object.entries(o.values)) {
+            const lab = document.createElement('label');
+            lab.innerHTML = `<input type="radio" name="opt-${k}" value="${v}" ${v === this.s.opts[k] ? 'checked' : ''}> ${label}`;
+            lab.querySelector('input').addEventListener('change', () => { this.s.opts[k] = v; this.setVariant(this.s.variant); this.toggleWhatIf(false); this.s.playing = true; });
+            fs.appendChild(lab);
+          }
+          ob.appendChild(fs);
         }
       } else $('btn-whatif').hidden = true;
       this.setVariant(this.s.variant);
@@ -102,6 +123,8 @@ export class Player {
   dispose() {
     for (const d of this.disposers) d();
     this.explore?.dispose?.();
+    this.lab.dispose?.(this.api);
+    $('whatif-opts').innerHTML = ''; $('variants-legend').textContent = 'Compare'; $('speed').textContent = '1×';
     for (const o of this.sceneObjs) this.ctx.scene.remove(o);
     for (const o of this.acObjs) this.ctx.ac.group.remove(o);
     this.controls.dispose();
@@ -161,6 +184,8 @@ export class Player {
       state: {}, controls: this.controls,
       say: (text, secs = 2.5, warn = false) => self.say(text, secs, warn),
       setView: (v) => self.setView(v),
+      view: () => self.s.view,
+      playback: () => ({playing: self.s.playing, speed: self.s.speed, t: self.s.t, variant: self.s.variant, opts: self.s.opts}),
       add(obj) { ctx.scene.add(obj); self.sceneObjs.push(obj); return obj; },
       addToAircraft(obj) { ctx.ac.group.add(obj); self.acObjs.push(obj); return obj; },
       arrow: makeArrow, label: makeLabel, trail: makeTrail, dashed: makeDashed, COLORS,
@@ -197,9 +222,13 @@ export class Player {
     const {camera} = this.ctx; this.s.view = v;
     document.querySelectorAll('#views button').forEach((b) => b.classList.toggle('on', b.dataset.view === v));
     this.ctx.ac.setCockpit(v === 'cockpit');
-    const c = this.controls; c.enabled = v === 'chase' || v === 'free';
+    const orbit = this.lab.orbitViews?.[v];   // a lab-defined fixed point to orbit, e.g. the whole storm
+    const c = this.controls; c.enabled = v === 'chase' || v === 'free' || !!orbit;
     camera.up.set(0, 1, 0);
-    if (v === 'chase') {
+    if (orbit) {
+      camera.fov = orbit.fov || 42; c.minDistance = orbit.min || 50; c.maxDistance = orbit.max || 30000;
+      c.target.copy(W(...orbit.target)); camera.position.copy(W(...orbit.pos));
+    } else if (v === 'chase') {
       camera.fov = 50; c.minDistance = 5; c.maxDistance = 3000;
       const [back, up, side] = this.lab.chaseOffset || [22, 8, 14];   // metres behind, above, to the left
       const {fwd, left} = this.basis();
@@ -225,7 +254,8 @@ export class Player {
 
   updateCamera(dt) {
     const {camera} = this.ctx, v = this.s.view, p = this.pos;
-    if (v === 'chase' || v === 'free') {
+    if (this.lab.orbitViews?.[v]) this.controls.update();
+    else if (v === 'chase' || v === 'free') {
       if (v === 'chase') { camera.position.add(p.clone().sub(this.controls.target)); this.controls.target.copy(p); }
       this.controls.update();
     } else if (v === 'cockpit') {
@@ -334,6 +364,7 @@ export class Player {
         continue;
       }
       const el = $(`hud-${k}`); if (el) el.querySelector('b').textContent = HUD[k][1](f);
+      if (el && HUD[k][2]) el.querySelector('span').textContent = HUD[k][2](f);
       if (el && k === 'ias') el.classList.toggle('warn', !!f.stall);
     }
   }
@@ -342,8 +373,9 @@ export class Player {
   // ---------------------------------------------------------------------------------------------- replay
   setVariant(v) {
     this.s.variant = v;
-    if (!this.cache[v]) this.cache[v] = SCENARIOS[this.lab.scenario](v);
-    this.rec = this.cache[v];
+    const key = `${v}|${JSON.stringify(this.s.opts)}`;
+    if (!this.cache[key]) this.cache[key] = SCENARIOS[this.lab.scenario](v, {...this.s.opts, ground: this.ctx.world.heightAt});
+    this.rec = this.cache[key];
     // steps resolved to times for this recording
     const mk = (id) => (id === 'start' ? 0 : id === 'end' ? this.rec.tEnd - 0.05 : typeof id === 'number' ? id : this.rec.markers.find((m) => m.id === id)?.t);
     this.steps = this.lab.steps.map((s, i) => ({...s, i, time: mk(s.at)})).filter((s) => s.time !== undefined).sort((a, b) => a.time - b.time);
@@ -423,11 +455,13 @@ export class Player {
   }
   renderReplayCard() {
     const s = this.s, n = this.steps.length;
-    const key = `${s.step}|${s.waiting}|${s.ended}|${s.variant}|${JSON.stringify(s.answered)}`;
+    const key = `${s.step}|${s.waiting}|${s.ended}|${s.variant}|${JSON.stringify(s.opts)}|${JSON.stringify(s.answered)}`;
     if (key === this.cardKey) return; this.cardKey = key;
     const card = $('card'), L = this.lab;
     if (!this.isDefault()) {
-      const note = L.variantNotes?.[s.variant] || {title: L.variants[s.variant], body: ''};
+      let note = L.variantNotes?.[s.variant];
+      if (typeof note === 'function') note = note(this.rec, s.ended);   // notes that depend on what happened in this flight
+      note = note || {title: L.variants[s.variant], body: ''};
       card.innerHTML = `<p class="kicker">What if · compare</p>${this.cardBody(note)}
         ${s.ended ? `<div class="actions"><button class="cta" id="b-again">Watch again</button><button class="cta ghost" id="b-back">Back to the correct way</button></div>` : ''}`;
       card.querySelector('#b-again')?.addEventListener('click', () => this.restart(true));
@@ -435,7 +469,8 @@ export class Player {
       return;
     }
     if (s.ended) {
-      card.innerHTML = `${this.dots(n, n)}<p class="kicker">Wrap-up</p>${this.cardBody(L.summary)}
+      const sum = typeof L.summary === 'function' ? L.summary(this.rec) : L.summary;
+      card.innerHTML = `${this.dots(n, n)}<p class="kicker">Wrap-up</p>${this.cardBody(sum)}
         <div class="actions"><button class="cta" id="b-quiz">Check your understanding</button><button class="cta ghost" id="b-again">Watch again</button>
         ${L.variants ? '<button class="cta ghost" id="b-what">What if?</button>' : ''}</div>`;
       card.querySelector('#b-quiz').addEventListener('click', () => this.openQuiz());
@@ -484,8 +519,8 @@ export class Player {
         emit('lab_complete', {lab: this.lab.id, score, total: Q.length});
         box.innerHTML = `<p class="kicker">Lab ${this.lab.n} complete</p><div class="score">${score} / ${Q.length}</div>
           <p>${score === Q.length ? 'Spot on.' : 'Have a look back at anything you missed, then try the next lab.'}</p>
-          <div class="actions"><button class="cta" id="q-next">${this.lab.n < 10 ? 'Next lab' : 'All labs'}</button><button class="cta ghost" id="q-close">Stay here</button></div>`;
-        box.querySelector('#q-next').onclick = () => { $('quiz').hidden = true; this.onExit(this.lab.n < 10 ? this.lab.n + 1 : null); };
+          <div class="actions"><button class="cta" id="q-next">${this.lab.n < LESSON.labs.length ? 'Next lab' : 'All labs'}</button><button class="cta ghost" id="q-close">Stay here</button></div>`;
+        box.querySelector('#q-next').onclick = () => { $('quiz').hidden = true; this.onExit(this.lab.n < LESSON.labs.length ? this.lab.n + 1 : null); };
         box.querySelector('#q-close').onclick = () => { $('quiz').hidden = true; };
         return;
       }

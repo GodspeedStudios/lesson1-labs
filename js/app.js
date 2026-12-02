@@ -1,9 +1,10 @@
-// app.js: loads the Denton scene once, shows the lab grid, and runs the chosen lab.
-// Routes: #home and #lab-<n> (the older #/lab/<n> still works). Embeds in Godspeed Tutor as an iframe; events go to window.parent.
+// app.js: loads the Denton scene once, shows the lessons and their labs, and runs the chosen lab.
+// Routes: #home, #<lesson key>-<n> (e.g. #lab-3 for Lesson 1 lab 3, #hazard-1 for the first Flight Hazards lab).
+// The older #/lab/<n> form still opens Lesson 1. Embeds in Godspeed Tutor as an iframe; events go to window.parent.
 import * as THREE from 'three';
 import {createScene, W, attitudeQuat} from './core/scene.js';
 import {Player, progress} from './core/player.js';
-import {LABS} from './labs/index.js';
+import {LESSONS} from './labs/index.js';
 import {RWY} from './sim/kdto.js';
 
 const $ = (id) => document.getElementById(id);
@@ -19,33 +20,36 @@ window.addEventListener('resize', resize); resize();
 
 let player = null, homeT = 0;
 const parked = RWY['36L'].at(-40, 0);   // holding short of 36L for the home screen
+const link = (lesson, n) => `#${lesson.key}-${n}`;
 
 function showHome() {
   if (player) { player.dispose(); player = null; }
   $('lab').hidden = true; $('home').hidden = false;
   const done = progress();
-  $('lab-grid').innerHTML = LABS.map((l) => `<button class="lab-tile" data-n="${l.n}">
-      <span class="num">LAB ${l.n}</span><h3>${l.title}</h3><p>${l.blurb}</p>
-      <span class="meta"><span class="tag">${l.type}</span><span>${l.minutes} min</span>${done[l.id]?.done ? `<span class="done">✔ ${done[l.id].score}/${done[l.id].total}</span>` : ''}</span>
-    </button>`).join('');
-  $('lab-grid').querySelectorAll('.lab-tile').forEach((b) => b.addEventListener('click', () => { location.hash = `#lab-${b.dataset.n}`; }));
+  $('lessons').innerHTML = LESSONS.map((L) => `<section class="lesson">
+      <div class="lesson-head"><p class="kicker">${L.kicker}</p><h2>${L.title}</h2><p>${L.blurb}</p></div>
+      <div class="lab-grid">${L.labs.map((l) => `<a class="lab-tile" href="${link(L, l.n)}">
+        <span class="num">LAB ${l.n}</span><h3>${l.title}</h3><p>${l.blurb}</p>
+        <span class="meta"><span class="tag">${l.type}</span><span>${l.minutes} min</span>${done[l.id]?.done ? `<span class="done">✔ ${done[l.id].score}/${done[l.id].total}</span>` : ''}</span>
+      </a>`).join('')}</div></section>`).join('');
   ac.setPose(W(parked[0], parked[1], 1.05), attitudeQuat(RWY['36L'].hdgTrue, 0, 0));
   ac.setControls({rpm: 0});
 }
 
-async function showLab(n) {
-  const meta = LABS.find((l) => l.n === n); if (!meta) { location.hash = '#home'; return; }
+async function showLab(lesson, n) {
+  const meta = lesson.labs.find((l) => l.n === n); if (!meta) { location.hash = '#home'; return; }
   if (player) { player.dispose(); player = null; }
   $('loading').hidden = false;
   const mod = await import(`./labs/${meta.file}`);
   $('loading').hidden = true;
-  player = new Player(ctx, {...meta, ...mod.default}, (next) => { location.hash = next ? `#lab-${next}` : '#home'; });
+  player = new Player(ctx, {...meta, ...mod.default}, (next) => { location.hash = next ? link(lesson, next) : '#home'; });
   player.start();
 }
 
 function route() {
-  const m = location.hash.match(/^#(?:\/lab\/|lab-)(\d+)/);
-  if (m) showLab(+m[1]); else showHome();
+  const h = location.hash, old = h.match(/^#\/lab\/(\d+)/), m = h.match(/^#([a-z]+)-(\d+)$/);
+  const lesson = old ? LESSONS[0] : m && LESSONS.find((L) => L.key === m[1]);
+  if (lesson) showLab(lesson, +(old || m)[old ? 1 : 2]); else showHome();
 }
 window.addEventListener('hashchange', route);
 route();

@@ -2,7 +2,8 @@
 // and the recorder turns the flight into a replay: frames every 1/30 s plus named markers for the timeline.
 // Everything the student watches is real physics, not animation.
 import {C172, DT, KT, FT, G} from './flight.js';
-import {RWY, MAG_VAR, PATTERN_ALT, papiWhites} from './kdto.js';
+import {RWY, MAG_VAR, PATTERN_ALT, FIELD_FT, papiWhites} from './kdto.js';
+import {MB, STRENGTHS, windNED} from './microburst.js';
 
 const R2D = 180 / Math.PI;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -44,25 +45,26 @@ class Pilot {
 }
 
 // Run a scripted flight. script(ctx) is called at 30 Hz and returns false to stop.
-function fly(setup, script, maxT = 400) {
+// preroll: seconds flown before the recording starts (ctx.t is negative then), so a replay can open on a settled state.
+function fly(setup, script, maxT = 400, preroll = 0) {
   const ac = new C172(); const p = new Pilot(ac);
   setup(ac, p); p.begin();
   const frames = [], markers = [], once = new Set();
   const ctx = {ac, p, c: ac.c, t: 0, phase: 0, phaseT: 0, data: {},
     mark(id, label) { if (!once.has(id)) { once.add(id); markers.push({t: ctx.t, id, label}); } },
     go(ph) { ctx.phase = ph; ctx.phaseT = 0; p.begin(); }};
-  let t = 0;
+  let t = -preroll;
   while (t < maxT) {
     const o = ac.out();
     ctx.t = t; ctx.o = o;
     const tr = RWY['36L'].track(ac.s.pos[0], ac.s.pos[1]);
     ctx.along = tr.along; ctx.cross = tr.cross;
     if (script(ctx) === false || ac.o.crashed) break;
-    frames.push(snapshot(ac, o, t, ctx.data.note));
+    if (t > -REC_DT / 2) { const fr = snapshot(ac, o, Math.max(0, t), ctx.data.note); if (ctx.data.rec) Object.assign(fr, ctx.data.rec); frames.push(fr); }
     for (let i = 0; i < Math.round(REC_DT / DT); i++) ac.step();
     t += REC_DT; ctx.phaseT += REC_DT;
   }
-  return {frames, markers, tEnd: frames[frames.length - 1].t, crashed: ac.o.crashed, sink: ac.o.sinkAtTouch};
+  return {frames, markers, tEnd: frames[frames.length - 1].t, crashed: ac.o.crashed, sink: ac.o.sinkAtTouch, data: ctx.data};
 }
 
 function snapshot(ac, o, t, note) {
@@ -252,4 +254,92 @@ export function pattern(variant = 'normal') {
   }, 400);
 }
 
-export const SCENARIOS = {takeoff, levelOff, turn, pattern};
+// ---------------------------------------------------------------------------------------- microburst on final
+// A stabilised 3 deg approach to 36L (65 kt, flaps 20) flies into a microburst centred 1.8 km short of the runway.
+// variant = who is flying: 'early' goes around at the first sign (AC 00-54 style cues), 'late' presses on and goes
+// around only when it is obviously going wrong, 'handsoff' leaves the controls where they were.
+// opts.strength = 'moderate' | 'strong' | 'severe'; opts.ground = terrain height function (browser only).
+export function microburst(variant = 'early', opts = {}) {
+  const lam = STRENGTHS[opts.strength || 'strong'], ground = opts.ground || null;
+  const TAN = Math.tan(3 * Math.PI / 180), PRE = 70, START = -4400 - PRE * 33, VREF = 65, FLAPS = 20, KT_FPM = 101.27;
+  const pathH = (along) => 15.24 + TAN * Math.max(-along, 0);     // metres above the runway: 50 ft over the threshold
+  const aWarn = (0.262 - 0.035 * FLAPS / 30) * R2D - 4.5;          // stall-warning angle of attack with flaps 20, deg
+  const rec = fly((ac) => {
+    const [n, e] = R36L.at(START);
+    ac.wind = (n, e, up) => windNED(n, e, up, lam, ground);
+    ac.groundAt = ground;
+    ac.resetInAir(n, e, FIELD_FT + pathH(START) * FT, TRUE36, VREF, FLAPS);
+  }, (x) => {
+    const {o, c, p, t} = x, d = x.data, dt = REC_DT, along = x.along, cross = x.cross, ac = x.ac;
+    const h = -ac.s.pos[2], err = pathH(along) - h;                // + = below the glidepath, metres
+    const wn = ac.wind(ac.s.pos[0], ac.s.pos[1], h);
+    const hw = -(wn[0] * R36L.dir[0] + wn[1] * R36L.dir[1]) * KT, down = wn[2] * 196.85;
+    d.rec = {hw, down, below: err * FT};
+    // what the pilot perceives: the instruments read through a human reaction lag
+    d.vF = d.vF ?? o.ias; d.vsF = d.vsF ?? o.vs;
+    d.vF += (o.ias - d.vF) / 1.5 * dt; d.vsF += (o.vs - d.vsF) / 1.5 * dt;
+    // lesson stages, read off the air the aircraft actually meets
+    d.st = d.st || 0;
+    if (d.st === 0 && hw > 3) { d.st = 1; x.mark('headwind', '1 Headwind'); }
+    if (d.st === 1 && down > 2 * 196.85) { d.st = 2; x.mark('downdraft', '2 Downdraft'); }
+    if (d.st === 2 && hw < -5) { d.st = 3; x.mark('tailwind', '3 Tailwind'); }
+    if (t >= 0) d.minAgl = Math.min(d.minAgl ?? 1e9, o.agl);
+    if (o.stall) d.warnTime = (d.warnTime || 0) + dt;
+
+    // the ground: short of the runway is an accident, on it is a landing
+    if (ac.o.any) {
+      if (along < -20 || along > R36L.length) { d.outcome = {type: 'crashed', along, sink: o.vs}; x.mark('impact', 'Hits the ground'); return false; }
+      if (!d.outcome) { d.outcome = {type: 'landed', along, sink: o.vs}; d.tdT = t; x.mark('td', 'Touchdown'); }
+    }
+    if (d.outcome?.type === 'landed') { c.throttle = 0; c.brake = 0.5; c.pitch = 0; return t - d.tdT < 4 && t < 200; }
+
+    const approach = () => {
+      const vsBase = -o.gs * TAN * KT_FPM;
+      p.vsPitch(vsBase + clamp(err * 25, -400, 400), o, dt);
+      p.speedThrottle(VREF, o, dt); c.throttle = Math.min(c.throttle, 0.75);   // small power corrections only
+    };
+    p.hdgTo(TRUE36 - clamp(cross * 0.25, -30, 30), 15, o);
+    c.flaps = FLAPS;
+
+    if (x.phase === 0) {   // flying the approach
+      approach();
+      // average control positions on the settled approach: what a trimmed, hands-off airplane would hold
+      const k = Math.min(1, dt / 4); d.cpAvg = d.cpAvg ?? c.pitch; d.thrAvg = d.thrAvg ?? c.throttle;
+      d.cpAvg += (c.pitch - d.cpAvg) * k; d.thrAvg += (c.throttle - d.thrAvg) * k;
+      if (t >= 0 && d.thr0 === undefined) d.thr0 = d.thrAvg;
+      if (variant === 'handsoff' && t >= 0) { d.frozen = {pitch: d.cpAvg, thr: d.thrAvg}; x.go(5); return true; }
+      let why = null;
+      if (t > 0 && variant === 'early') {
+        // cues in the spirit of FAA AC 00-54: big airspeed or sink-rate deviations, or an unusual power setting
+        if (d.vF > VREF + 6) why = 'Airspeed rose 6 kt with no power change';
+        else if (c.throttle < d.thr0 - 0.12) why = 'Had to pull the power well back to hold 65 kt';
+        else if (d.vF < VREF - 8) why = 'Airspeed fell 8 kt';
+        else if (d.vsF < -900) why = 'Sink rate passed 900 fpm';
+        else if (err > 15) why = 'Dropped below the glidepath';
+        else if (o.stall) why = 'Stall warning';
+      } else if (t > 0 && variant === 'late') {
+        if (o.agl < 150 && (err > 20 || d.vsF < -1000)) why = 'Well below the path under 150 ft';
+        else if (o.stall) why = 'Stall warning';
+        else if (o.agl < 100 && d.vF < VREF - 10) why = 'Slow and low under 100 ft';
+      }
+      if (why) { d.ga = {t, along, agl: o.agl, reason: why, react: variant === 'late' ? 2.0 : 1.0}; x.mark('ga', 'Go-around'); x.go(1); }
+    } else if (x.phase === 1) {   // go-around, after the reaction time (a late decision comes with a startle)
+      if (x.phaseT < d.ga.react) approach();
+      else {
+        c.throttle = Math.min(1, c.throttle + dt * 2);
+        p.pitchTo(Math.min(10, o.pitch + (aWarn - 1 - o.alpha)), o, dt);   // climb attitude just below the stall warning
+      }
+      if (x.phaseT > 30 && along > MB.xc + 2 * MB.R) { d.outcome = {type: 'escaped', along}; return false; }
+    } else if (x.phase === 5) {   // hands off: the controls stay where they were
+      c.pitch = d.frozen.pitch; c.throttle = d.frozen.thr;
+    }
+    if (along > 2200) { d.outcome = d.outcome || {type: 'escaped', along}; return false; }
+    return t < 170;
+  }, 200, PRE);
+  const d = rec.data, last = rec.frames[rec.frames.length - 1];
+  if (!d.outcome) d.outcome = rec.crashed ? {type: 'crashed', along: R36L.track(last.n, last.e).along, sink: last.vs} : {type: 'escaped'};
+  rec.result = {variant, strength: opts.strength || 'strong', outcome: d.outcome, ga: d.ga || null, minAgl: d.minAgl, warnTime: d.warnTime || 0};
+  return rec;
+}
+
+export const SCENARIOS = {takeoff, levelOff, turn, pattern, microburst};

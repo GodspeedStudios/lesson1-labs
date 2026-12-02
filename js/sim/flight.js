@@ -56,6 +56,8 @@ export class C172 {
   constructor() {
     this.c = {pitch: 0, roll: 0, yaw: 0, throttle: 0, flaps: 0, trim: 0, brake: 0};
     this.autoRudder = true;
+    this.wind = null;       // optional (n, e, upM) -> wind velocity in NED m/s (microburst lessons)
+    this.groundAt = null;   // optional (n, e) -> ground height above the field datum, m (default: flat)
     this.reset();
   }
   reset() {
@@ -65,6 +67,11 @@ export class C172 {
     this.prevMains = false;
   }
   toNED(v) { return qrot(this.s.att, v); }
+  airVel() {   // velocity relative to the air mass (NED)
+    const s = this.s; if (!this.wind) return s.vel;
+    const w = this.wind(s.pos[0], s.pos[1], -s.pos[2]); return [s.vel[0] - w[0], s.vel[1] - w[1], s.vel[2] - w[2]];
+  }
+  gh(n, e) { return this.groundAt ? this.groundAt(n, e) : 0; }
   toBody(v) { return qrot(qinv(this.s.att), v); }
 
   aero(vb, rho, dt) {
@@ -80,7 +87,7 @@ export class C172 {
     const p = clamp(c.pitch, -1, 1);
     const nu = clamp((p >= 0 ? p * ELEV_UP : p * ELEV_DN) + c.trim * TRIM_RANGE, -ELEV_DN, ELEV_UP);
     const da = clamp(c.roll, -1, 1) * AIL, dr = clamp(c.yaw, -1, 1) * RUD;
-    const hw = Math.max(-s.pos[2] + 0.95, 0.3), hb = 16 * hw / BW, ge = (hb * hb) / (1 + hb * hb);
+    const hw = Math.max(-s.pos[2] - this.gh(s.pos[0], s.pos[1]) + 0.95, 0.3), hb = 16 * hw / BW, ge = (hb * hb) / (1 + hb * hb);
     const aS = ALPHA_STALL - 0.035 * fr, aN = -0.2, clf = flapCL(s.flaps);
     let CL = CL0 + CLA * a + clf, st = 0;
     if (a > aS) {
@@ -109,7 +116,7 @@ export class C172 {
   step(dt = DT) {
     const s = this.s, c = this.c, o = this.o;
     const rho = density(FIELD_ELEV_M - s.pos[2]);
-    const vb = this.toBody(s.vel);
+    const vb = this.toBody(this.airVel());
     if (this.autoRudder && Math.abs(c.yaw) < 0.05) {
       const V = len(vb);
       c.yaw = o.any ? clamp(-s.w[2] * 3 + 0.25 * clamp(c.throttle, 0, 1) * clamp(1 - V / 35, 0, 1), -1, 1)
@@ -121,7 +128,7 @@ export class C172 {
     let mains = false, any = false;
     const fwd = this.toNED([1, 0, 0]); let fh = [fwd[0], fwd[1], 0]; const lf = Math.hypot(fh[0], fh[1]) || 1; fh = [fh[0] / lf, fh[1] / lf, 0];
     for (let i = 0; i < 3; i++) {
-      const rn = this.toNED(WHEELS[i]), P = add(s.pos, rn), comp = P[2];
+      const rn = this.toNED(WHEELS[i]), P = add(s.pos, rn), comp = P[2] + this.gh(P[0], P[1]);
       o.onGround[i] = comp > 0;
       if (comp <= 0) continue;
       any = true; if (i > 0) mains = true;
@@ -136,7 +143,7 @@ export class C172 {
       const fw = add(add([0, 0, -fn], mul(wf, -(MU_ROLL + MU_BRAKE * brake) * fn * Math.tanh(vl / 0.15))), mul(wl, -MU_SIDE[i] * fn * Math.tanh(vt / 0.25)));
       Fn = add(Fn, fw); const fwb = this.toBody(fw); Fgb = add(Fgb, fwb); Mb = add(Mb, cross(WHEELS[i], fwb));
     }
-    { const rn = this.toNED(TAIL_LOW), comp = add(s.pos, rn)[2];
+    { const rn = this.toNED(TAIL_LOW), P = add(s.pos, rn), comp = P[2] + this.gh(P[0], P[1]);
       if (comp > 0) {
         const vp = add(s.vel, cross(wn, rn)), fn = Math.max(0, 40000 * comp + 3000 * vp[2]);
         const h = Math.hypot(vp[0], vp[1]) || 1, fw = [-vp[0] / h * 0.4 * fn, -vp[1] / h * 0.4 * fn, -fn];
@@ -159,11 +166,11 @@ export class C172 {
 
   // Derived values for instruments, overlays and the autopilot.
   out() {
-    const s = this.s, o = this.o, rho = density(FIELD_ELEV_M - s.pos[2]), vb = this.toBody(s.vel);
+    const s = this.s, o = this.o, rho = density(FIELD_ELEV_M - s.pos[2]), vb = this.toBody(this.airVel());
     const xb = this.toNED([1, 0, 0]), yb = this.toNED([0, 1, 0]), zb = this.toNED([0, 0, 1]);
     const theta = Math.asin(clamp(-xb[2], -1, 1)), phi = Math.atan2(yb[2], zb[2]), psi = Math.atan2(xb[1], xb[0]);
     let minWheel = 1e9;
-    for (const wpos of WHEELS) minWheel = Math.min(minWheel, -add(s.pos, this.toNED(wpos))[2]);
+    for (const wpos of WHEELS) { const P = add(s.pos, this.toNED(wpos)); minWheel = Math.min(minWheel, -P[2] - this.gh(P[0], P[1])); }
     return {
       ias: Math.max(0, Math.sqrt(rho / 1.225) * vb[0] * KT), gs: Math.hypot(s.vel[0], s.vel[1]) * KT,
       alt: (FIELD_ELEV_M - s.pos[2]) * FT, agl: Math.max(0, minWheel) * FT, vs: -s.vel[2] * 196.85,
